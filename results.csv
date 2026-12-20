@@ -1,0 +1,9 @@
+Dataset,Baseline,Mean,SD,Method,Mean,SD,Unit,Source
+BA-Motif-Volume,PGExplainer,0.470,0.057,With RegExplainer,0.758,0.177,AUROC,Table 1
+BA-Motif-Counting,PGExplainer,0.798,0.133,With RegExplainer,0.989,0.003,AUROC,Table 1
+Triangles,PGExplainer,0.511,0.028,With RegExplainer,0.739,0.008,AUROC,Table 1
+Crippen,PGExplainer,0.448,0.005,With RegExplainer,0.553,0.013,AUROC,Table 1
+BA-Motif-Volume,GNNExplainer,0.501,0.009,With RegExplainer,0.588,0.017,AUROC,Table 1
+BA-Motif-Counting,GNNExplainer,0.505,0.004,With RegExplainer,0.629,0.001,AUROC,Table 1
+Triangles,GNNExplainer,0.500,0.002,With RegExplainer,0.537,0.003,AUROC,Table 1
+Crippen,GNNExplainer,0.497,0.005,With RegExplainer,0.541,0.011,AUROC,Table 1

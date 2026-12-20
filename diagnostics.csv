@@ -1,0 +1,5 @@
+Dataset,Isolated RMSE,Mixed RMSE,Reduction
+BA-Motif-Volume,1427.07,393.26,72.4%
+BA-Motif-Counting,7.22,2.73,62.2%
+Triangles,12.40,8.22,33.7%
+Crippen,1.17,0.68,41.9%
