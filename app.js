@@ -124,3 +124,22 @@ $('#theme').addEventListener('click',()=>{
  reflectTheme();
 });
 reflectTheme();
+
+// The example is calculated locally and independent of the reported results.
+const exampleInput = $('#math-range');
+const exampleValues = s => [s / (s + 0.40), (1 - s) / (1.60 - s)];
+function drawExample() {
+  const x = Number(exampleInput.value);
+  const values = exampleValues(x);
+  $('#math-value').value = x.toFixed(2);
+  const cursor = $('.math-plot .cursor');
+  cursor.setAttribute('x1', x * 300);
+  cursor.setAttribute('x2', x * 300);
+  $$('.math-plot i').forEach((dot, i) => {
+    dot.style.left = (100 * x) + '%';
+    dot.style.top = (100 * (1 - values[i])) + '%';
+    $('#math-out-' + i).textContent = values[i].toFixed(3);
+  });
+}
+exampleInput.addEventListener('input', drawExample);
+drawExample();
