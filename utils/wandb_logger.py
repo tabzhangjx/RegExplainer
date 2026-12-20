@@ -1,6 +1,3 @@
-import wandb
-import random
-import time
 from datetime import datetime
 
 
@@ -16,12 +13,14 @@ class WandbLogger:
 
     def start_log(self, seed, idx):
         if self.if_log:
+            import wandb
+
             self.run = wandb.init(
                 # set the wandb project where this run will be logged
-                project=self.project_name+self.date_time,
-                name='seed_'+str(seed)+'_idx_'+str(idx),
+                project=self.project_name + self.date_time,
+                name="seed_" + str(seed) + "_idx_" + str(idx),
                 # track hyper-parameters and run metadata
-                config=self.config
+                config=self.config,
             )
 
     def log_step(self, data, step):
@@ -33,5 +32,5 @@ class WandbLogger:
             self.run.finish()
 
 
-if __name__ == '__main__':
-    logger = WandbLogger('1', {1: 1})
+if __name__ == "__main__":
+    logger = WandbLogger("1", {1: 1})

@@ -1,28 +1,12 @@
-import torch
-import numpy as np
-from utils.training import GNNTrainer
+"""Original training entry point. Prefer run.py train for a single experiment."""
 
-torch.manual_seed(42)
-torch.cuda.manual_seed(42)
-np.random.seed(42)
+import sys
+from experiments.cli import main
+from experiments.runner import train as train_
 
-_explainer = 'GNNE'
-
-
-def train_(dataset, model):
-    trainer = GNNTrainer(dataset, model)
-    # trainer.plot()
-    trainer.train()
-
-
-# train_('bareg1', 'GraphGCN')
-# train_('bareg2', 'GraphGCN')
-# train_('bareg1', 'RegGCN')
-# train_('bareg2', 'RegGCN')
-# train_('crippen', 'GraphGCN')
-# train_('triangles_small', 'GraphGCN')
-
-train_('crippen', 'GAT')
-train_('bareg1', 'GAT')
-train_('bareg2', 'GAT')
-train_('triangles', 'GAT')
+if __name__ == "__main__":
+    if sys.argv[1:]:
+        main(["train", *sys.argv[1:]])
+    else:
+        for dataset in ("crippen", "bareg1", "bareg2", "triangles"):
+            train_(dataset, "GAT")

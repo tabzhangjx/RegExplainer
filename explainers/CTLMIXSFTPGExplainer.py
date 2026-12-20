@@ -1,22 +1,32 @@
+import random
+
 import torch
 import torch_geometric as ptgeom
+from sklearn.metrics.pairwise import cosine_similarity
 from torch import nn
 from torch.optim import Adam
-from torch_geometric.data import Data
-from torch_geometric.utils.convert import from_scipy_sparse_matrix, to_scipy_sparse_matrix
-from torch_sparse import SparseTensor
 from tqdm import tqdm
-from sklearn.metrics.pairwise import cosine_similarity
-import random
-import numpy as np
-import time
+
 from explainers.BaseExplainer import BaseExplainer
+from explainers.mixing import edge_features, mix_graphs
 from utils.dataset_util.data_utils import index_edge
 
 
 class CTLMixUpSFTPGExplainer(BaseExplainer):
-    def __init__(self, model_to_explain, graphs, features, task, model_type, loss_type, epochs=30, lr=0.003, temp=(5.0, 2.0),
-                 reg_coefs=(0.05, 1.0), sample_bias=0):
+    def __init__(
+        self,
+        model_to_explain,
+        graphs,
+        features,
+        task,
+        model_type,
+        loss_type,
+        epochs=30,
+        lr=0.003,
+        temp=(5.0, 2.0),
+        reg_coefs=(0.05, 1.0),
+        sample_bias=0,
+    ):
         super().__init__(model_to_explain, graphs, features, task, model_type, loss_type)
 
         self.epochs = epochs
@@ -29,17 +39,17 @@ class CTLMixUpSFTPGExplainer(BaseExplainer):
         self.ita = 0.03
         self.w = 1.0  # weight for contrastive loss
         self.config = {
-            'epochs': self.epochs,
-            'lr': self.lr,
-            'temp': self.temp,
-            'reg_coefs': self.reg_coefs,
-            'sample_bias': self.sample_bias,
-            'task': self.task,
-            'type': self.model_type,
-            'loss_name': self.loss_name,
-            'lambda': self.lambda_,
-            'ita': self.ita,
-            'w': self.w
+            "epochs": self.epochs,
+            "lr": self.lr,
+            "temp": self.temp,
+            "reg_coefs": self.reg_coefs,
+            "sample_bias": self.sample_bias,
+            "task": self.task,
+            "type": self.model_type,
+            "loss_name": self.loss_name,
+            "lambda": self.lambda_,
+            "ita": self.ita,
+            "w": self.w,
         }
 
         if self.task == "graph":
@@ -58,106 +68,17 @@ class CTLMixUpSFTPGExplainer(BaseExplainer):
         :return: concatenated embedding
         """
 
-        mask1 = []
-        mask2 = []
-        edge_index1 = pair1
-        edge_index2 = pair2
+        self.index2 += embeds1.size(0)
+        self.merged_graph, self.mask1, self.mask2 = mix_graphs(
+            pair1, pair2, len(embeds1), len(embeds2), self.ita
+        )
+        self.merged_feats = torch.cat((self.feats1, self.feats2), dim=0)
+        embeddings = torch.cat((embeds1, embeds2), dim=0)
+        return (
+            edge_features(self.merged_graph, embeddings, self.mask1),
+            edge_features(self.merged_graph, embeddings, self.mask2),
+        )
 
-        # @func_timer
-        def adj2edge_list(adj):
-            # return from_scipy_sparse_matrix(adj)
-            adj = SparseTensor.from_dense(torch.tensor(adj))
-            row, col, edge_attr = adj.t().coo()
-            edge_index = torch.stack([row, col], dim=0)
-            return edge_index
-            edge_list = [[], []]
-            for row in range(adj.shape[0]):
-                for col in range(adj.shape[1]):
-                    if adj[row][col] == 1:
-                        edge_list[0].append(row)
-                        edge_list[1].append(col)
-            return edge_list
-
-        # @func_timer
-        def edge_list2adj(edge_list, size_adj):
-            # adj = to_scipy_sparse_matrix(edge_list)
-            adj = np.zeros((size_adj, size_adj), dtype=float)
-            for i in range(len(edge_list[0])):
-                adj[edge_list[0][i]][edge_list[1][i]] = 1.0
-            return adj
-
-        # t0 = time.time()
-        self.index1 = self.index1
-        self.index2 = self.index2 + embeds1.size(0)
-        adj1 = edge_list2adj(edge_index1, embeds1.size(0))
-        adj2 = edge_list2adj(edge_index2, embeds2.size(0))
-
-        # t1 = time.time()
-        link_adj1 = np.zeros((adj1.shape[0], adj2.shape[0]))
-        # t2 = time.time()
-        # print('time for create link_adj1: ', t2 - t1)
-
-        yita = self.ita  # / (adj1.shape[0] * adj2.shape[0])
-        # yita = 0.03
-        for i in range(link_adj1.shape[0]):
-            for j in range(link_adj1.shape[1]):
-                if random.random() < yita:
-                    link_adj1[i][j] = 1.0
-        # t3 = time.time()
-        # print('time for build link_adj1: ', t3 - t2)
-
-        link_adj2 = link_adj1.T
-        # t4 = time.time()
-        # print('time for transpose link_adj1: ', t4 - t3)
-
-        a = np.concatenate((adj1, link_adj1), axis=1)
-        b = np.concatenate((link_adj2, adj2), axis=1)
-
-        merged_adj = np.concatenate((a, b), axis=0)
-        merge_edge_index = adj2edge_list(merged_adj)
-        merged_feats = torch.cat((self.feats1, self.feats2), 0)
-        merged_embeds = torch.cat((embeds1, embeds2), 0)
-        # t5 = time.time()
-        for i in range(len(merge_edge_index[0])):
-            if merge_edge_index[0][i] < embeds1.size(0) and merge_edge_index[1][i] < embeds1.size(0):
-                mask1.append(1)
-            else:
-                mask1.append(0)
-            if merge_edge_index[0][i] >= embeds1.size(0) or merge_edge_index[1][i] >= embeds1.size(0):
-                mask2.append(1)
-            else:
-                mask2.append(0)
-        # t6 = time.time()
-        # print('time for create masks: ', t6 - t5)
-
-        # @func_timer
-        def build_input_expl(edge_index, embeds, node_id, mask):
-            rows = edge_index[0]
-            cols = edge_index[1]
-
-            row_embeds = embeds[rows]
-            col_embeds = embeds[cols]
-
-            zeros = torch.zeros(len(embeds[0]))
-            for i in range(len(row_embeds)):
-                if mask[i] == 0:
-                    row_embeds[i] = zeros.clone()
-            for i in range(len(col_embeds)):
-                if mask[i] == 0:
-                    col_embeds[i] = zeros.clone()
-
-            input_expl = torch.cat([row_embeds, col_embeds], 1)
-            return input_expl
-
-        self.mask1 = torch.tensor(mask1)
-        self.mask2 = torch.tensor(mask2)
-        self.merged_feats = merged_feats
-        self.merged_graph = torch.tensor(merge_edge_index)
-        input_expl1 = build_input_expl(merge_edge_index, merged_embeds, self.index1, mask1)
-        input_expl2 = build_input_expl(merge_edge_index, merged_embeds, self.index2, mask2)
-        return input_expl1, input_expl2
-
-    # @func_timer
     def _sample_graph(self, sampling_weights, temperature=1.0, bias=0.0, training=True):
         """
         Implementation of the reparamerization trick to obtain a sample graph while maintaining the posibility to backprop.
@@ -200,7 +121,9 @@ class CTLMixUpSFTPGExplainer(BaseExplainer):
             with torch.no_grad():
                 # original_pred1 = self.model_to_explain(feats, graph)
                 # pred_label1 = original_pred1.detach()
-                original_ebd = self.model_to_explain.build_graph_vector(feats, graph).detach().numpy()
+                original_ebd = (
+                    self.model_to_explain.build_graph_vector(feats, graph).detach().numpy()
+                )
             self.neighbor_pairs[index] = [original_ebd, -1]
         for _, key in enumerate(self.neighbor_pairs):
             for _, key2 in enumerate(self.neighbor_pairs):
@@ -210,7 +133,9 @@ class CTLMixUpSFTPGExplainer(BaseExplainer):
                 if key2 < key:
                     self.neighbor_matrix[key].append(self.neighbor_matrix[key2][key])
                     continue
-                cos_sim = cosine_similarity(self.neighbor_pairs[key][0], self.neighbor_pairs[key2][0])
+                cos_sim = cosine_similarity(
+                    self.neighbor_pairs[key][0], self.neighbor_pairs[key2][0]
+                )
                 self.neighbor_matrix[key].append(cos_sim.tolist()[0][0])
 
         self.train(indices=indices)
@@ -220,6 +145,10 @@ class CTLMixUpSFTPGExplainer(BaseExplainer):
         if if_reverse:
             weight_list = [1.0 - i_ for i_ in weight_list]
         indices = [i_ for i_ in range(len(weight_list))]
+        if not any(w > 0 for i, w in enumerate(weight_list) if i != index_):
+            raise ValueError(
+                "No positive-weight neighbor. Check graph embeddings and dataset size."
+            )
         while True:
             target = random.choices(indices, weights=weight_list, k=1)[0]
             if target != index_:
@@ -237,7 +166,9 @@ class CTLMixUpSFTPGExplainer(BaseExplainer):
 
         # Create optimizer and temperature schedule
         optimizer = Adam(self.explainer_model.parameters(), lr=self.lr)
-        temp_schedule = lambda e: self.temp[0] * ((self.temp[1] / self.temp[0]) ** (e / self.epochs))
+        temp_schedule = lambda e: self.temp[0] * (
+            (self.temp[1] / self.temp[0]) ** (e / self.epochs)
+        )
 
         # Start training loop
         for e in tqdm(range(0, self.epochs)):
@@ -273,7 +204,9 @@ class CTLMixUpSFTPGExplainer(BaseExplainer):
                 near_ebd = self.model_to_explain.build_graph_vector(feats2, graph2).detach()
 
                 # Sample possible explanation
-                input_expl1, input_expl2 = self._create_explainer_input(graph1, embeds1, n, graph2, embeds2, near_index)
+                input_expl1, input_expl2 = self._create_explainer_input(
+                    graph1, embeds1, n, graph2, embeds2, near_index
+                )
                 # assert 0
                 input_expl1 = input_expl1.unsqueeze(0)
                 input_expl2 = input_expl2.unsqueeze(0)
@@ -294,10 +227,15 @@ class CTLMixUpSFTPGExplainer(BaseExplainer):
                 t3 = self.dropoutlayer(self.mask1 - lam * mask1)
                 mask_pred2 = torch.add(lam * mask2, t3)
                 mask_pred2 = torch.sigmoid(mask_pred2)
-                masked_pred1_near = self.model_to_explain(self.merged_feats, self.merged_graph, edge_weights=mask_pred1)
-                masked_ebd1 = self.model_to_explain.build_graph_vector(self.merged_feats, self.merged_graph,
-                                                                       edge_weights=mask_pred1)
-                masked_pred2 = self.model_to_explain(self.merged_feats, self.merged_graph, edge_weights=mask_pred2)
+                masked_pred1_near = self.model_to_explain(
+                    self.merged_feats, self.merged_graph, edge_weights=mask_pred1
+                )
+                masked_ebd1 = self.model_to_explain.build_graph_vector(
+                    self.merged_feats, self.merged_graph, edge_weights=mask_pred1
+                )
+                masked_pred2 = self.model_to_explain(
+                    self.merged_feats, self.merged_graph, edge_weights=mask_pred2
+                )
                 original_pred1 = self.model_to_explain(feats1, graph1)
                 original_pred2 = self.model_to_explain(feats2, graph2)
 
@@ -320,7 +258,9 @@ class CTLMixUpSFTPGExplainer(BaseExplainer):
                 far_ebd = self.model_to_explain.build_graph_vector(feats2, graph2).detach()
 
                 # Sample possible explanation
-                input_expl1, input_expl2 = self._create_explainer_input(graph1, embeds1, n, graph2, embeds2, near_index)
+                input_expl1, input_expl2 = self._create_explainer_input(
+                    graph1, embeds1, n, graph2, embeds2, near_index
+                )
                 # assert 0
                 input_expl1 = input_expl1.unsqueeze(0)
                 input_expl2 = input_expl2.unsqueeze(0)
@@ -339,10 +279,15 @@ class CTLMixUpSFTPGExplainer(BaseExplainer):
                 t3 = self.dropoutlayer(self.mask1 - lam * mask1)
                 mask_pred2 = torch.add(lam * mask2, t3)
                 mask_pred2 = torch.sigmoid(mask_pred2)
-                masked_pred1_far = self.model_to_explain(self.merged_feats, self.merged_graph, edge_weights=mask_pred1)
-                masked_ebd1 = self.model_to_explain.build_graph_vector(self.merged_feats, self.merged_graph,
-                                                                       edge_weights=mask_pred1)
-                masked_pred2 = self.model_to_explain(self.merged_feats, self.merged_graph, edge_weights=mask_pred2)
+                masked_pred1_far = self.model_to_explain(
+                    self.merged_feats, self.merged_graph, edge_weights=mask_pred1
+                )
+                masked_ebd1 = self.model_to_explain.build_graph_vector(
+                    self.merged_feats, self.merged_graph, edge_weights=mask_pred1
+                )
+                masked_pred2 = self.model_to_explain(
+                    self.merged_feats, self.merged_graph, edge_weights=mask_pred2
+                )
                 original_pred1 = self.model_to_explain(feats1, graph1)
                 original_pred2 = self.model_to_explain(feats2, graph2)
 
@@ -370,7 +315,7 @@ class CTLMixUpSFTPGExplainer(BaseExplainer):
         self.index1 = index1
         self.index2 = int(index2)
 
-        if self.task == 'node':
+        if self.task == "node":
             # Similar to the original paper we only consider a subgraph for explaining
             graph1 = ptgeom.utils.k_hop_subgraph(index1, 3, self.graphs)[1]
             embeds1 = self.model_to_explain.embedding(self.features, self.graphs).detach()
@@ -392,7 +337,9 @@ class CTLMixUpSFTPGExplainer(BaseExplainer):
             embeds2 = self.model_to_explain.embedding(feats2, graph2).detach()
 
         # Use explainer mlp to get an explanation
-        input_expl, _ = self._create_explainer_input(graph1, embeds1, index1, graph2, embeds2, index2)
+        input_expl, _ = self._create_explainer_input(
+            graph1, embeds1, index1, graph2, embeds2, index2
+        )
         input_expl = input_expl.unsqueeze(dim=0)
         sampling_weights = self.explainer_model(input_expl)
         mask = self._sample_graph(sampling_weights, training=False).squeeze()
@@ -410,8 +357,8 @@ class CTLMixUpSFTPGExplainer(BaseExplainer):
         return graph1, expl_graph_weights
 
     def serialize_configuration(self):
-        return 'lr_' + str(self.lr) + '_epochs_' + str(self.epochs) + '_reg_coefs_' + str(self.reg_coefs[0]) + '_' + \
-               str(self.reg_coefs[1]) + '_sample_bias_' + str(self.sample_bias) + '_temp_' + str(self.temp[0]) + \
-               str(self.temp[1]) + '_loss_' + self.loss_name + '_lambda_' + str(self.lambda_) + '_ita_' + \
-               str(self.ita) + '_w_' + str(self.w) + str(self.ita) + '_alpha_' + str(self.w) + \
-               str(self.ita) + '_beta_' + str(self.beta)
+        return (
+            f"lr_{self.lr}_epochs_{self.epochs}_reg_coefs_{self.reg_coefs[0]}_{self.reg_coefs[1]}"
+            f"_sample_bias_{self.sample_bias}_temp_{self.temp[0]}_{self.temp[1]}"
+            f"_loss_{self.loss_name}_lambda_{self.lambda_}_ita_{self.ita}_w_{self.w}_beta_{self.beta}"
+        )

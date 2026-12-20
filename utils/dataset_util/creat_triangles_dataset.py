@@ -1,3 +1,4 @@
+from utils.paths import data_dir
 import networkx as nx
 import json
 import pickle as pkl
@@ -53,7 +54,7 @@ def create_triangles_dataset(number, m=30, p=0.2):
     labels = np.asarray(labels, dtype=np.float32)
     ground_truths = np.asarray(gts, dtype=np.int32)
     # print(graphs[0], features[0], labels[0])
-    path = '/Users/jiaxingzhang/Desktop/Lab/XAI_GNN/XAIG_REG/data/dataset/triangles_small.pkl'
+    path = str(data_dir() / "dataset/triangles_small.pkl")
     with open(path, 'wb') as f:
         pkl.dump((graphs, features, labels, ground_truths), f)
     pass

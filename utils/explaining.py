@@ -1,27 +1,38 @@
 import json
-import math
 import os
-import torch
+import random
+
 import numpy as np
-from tqdm import tqdm
+import torch
 from sklearn.metrics import roc_auc_score
-from torch_geometric.data import Data, DataLoader
-from utils.dataset_util.dataset_loaders import DatasetLoader
-from utils.dataset_util.data_utils import to_torch_graph
-from gnns.model_selector import ModelSelector
+from tqdm import tqdm
+
 from explainers.explainer_selector import ExplainerSelector
+from gnns.model_selector import ModelSelector
+from utils.dataset_util.data_utils import to_torch_graph
+from utils.dataset_util.dataset_loaders import DatasetLoader
+from utils.paths import experiment_id
 from utils.wandb_logger import WandbLogger
 
 
 class MainExplainer:
-    def __init__(self, dataset_name, model_name, explainer_name, wandb_log=False, loss_type='ib',
-                 sample_bias=0.0, thres_snip=5, thres_min=-1
-                 , temps=None, seeds=None, save_explaining_results=True, force_run=False):
-
-        if seeds is None:
-            self.seeds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-        if temps is None:
-            self.temps = [5.0, 1.0]
+    def __init__(
+        self,
+        dataset_name,
+        model_name,
+        explainer_name,
+        wandb_log=False,
+        loss_type="ib",
+        sample_bias=0.0,
+        thres_snip=5,
+        thres_min=-1,
+        temps=None,
+        seeds=None,
+        save_explaining_results=True,
+        force_run=False,
+    ):
+        self.seeds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] if seeds is None else list(seeds)
+        self.temps = [5.0, 1.0] if temps is None else temps
 
         self.dataset_name = dataset_name
         self.model_name = model_name
@@ -33,15 +44,22 @@ class MainExplainer:
         self.force_run = force_run
         self.save_explaining_results = save_explaining_results
 
-        if model_name == 'RegGCN':
-            self.input_type = 'dense'
+        if model_name == "RegGCN":
+            self.input_type = "dense"
         else:
-            self.input_type = 'sparse'
+            self.input_type = "sparse"
 
-        if dataset_name in ['bareg1', 'bareg2', 'crippen', 'bareg3', 'triangles', 'triangles_small']:
-            self.type = 'reg'
+        if dataset_name in [
+            "bareg1",
+            "bareg2",
+            "crippen",
+            "bareg3",
+            "triangles",
+            "triangles_small",
+        ]:
+            self.type = "reg"
         else:
-            self.type = 'cls'
+            self.type = "cls"
 
         self.dataset_loader = DatasetLoader(self.dataset_name, self.input_type, self.type)
         self.dataset_loader.load_dataset()
@@ -53,23 +71,34 @@ class MainExplainer:
 
         self.model_manager = ModelSelector(model_name, dataset_name, load_pretrain=True)
         self.model_manager.model.type = self.type
-        self.explainer_manager = ExplainerSelector(explainer_name, model_name, dataset_name, self.model_manager.model,
-                                                   self.loss_type, self.graphs, self.features)
-        project_name = explainer_name + '_' + dataset_name + '_' + model_name
-        self.explainer_manager.explainer.wandb_logger = WandbLogger(project_name, self.explainer_manager.explainer.config, wandb_log)
+        self.explainer_manager = ExplainerSelector(
+            explainer_name,
+            model_name,
+            dataset_name,
+            self.model_manager.model,
+            self.loss_type,
+            self.graphs,
+            self.features,
+        )
+        project_name = explainer_name + "_" + dataset_name + "_" + model_name
+        self.explainer_manager.explainer.wandb_logger = WandbLogger(
+            project_name, self.explainer_manager.explainer.config, wandb_log
+        )
         self.explainer_manager.explainer.total_step = 0
 
     def explain(self):
-        if self.dataset_name in ['crippen']:
+        if self.dataset_name in ["crippen"]:
             self.explainer_manager.explainer.features = [torch.tensor(i) for i in self.features]
         else:
             self.explainer_manager.explainer.features = torch.tensor(self.features)
 
         self.explainer_manager.explainer.labels = torch.tensor(self.labels)
-        self.explainer_manager.explainer.graphs = to_torch_graph(self.graphs, self.explainer_manager.task)
+        self.explainer_manager.explainer.graphs = to_torch_graph(
+            self.graphs, self.explainer_manager.task
+        )
 
         # Get ground_truth for every node
-        indices = np.argwhere(self.dataset_loader.val_mask).squeeze()
+        indices = np.flatnonzero(self.dataset_loader.val_mask)
         if self.logging:
             self.seeds = [0, 1, 2]
             indices = indices[:10]
@@ -77,16 +106,28 @@ class MainExplainer:
         auc_scores = []
         rdd_scores = []
 
-        folder_path = os.path.join(self.dataset_loader.data_root_path, 'results/visualization/',
-                                   self.explainer_name, self.dataset_name, self.model_name,
-                                   self.explainer_manager.explainer.serialize_configuration())
+        folder_path = os.path.join(
+            self.dataset_loader.data_root_path,
+            "results/visualization/",
+            self.explainer_name,
+            self.dataset_name,
+            self.model_name,
+            experiment_id(self.explainer_manager.explainer, self.seeds),
+        )
         if os.path.exists(folder_path) and not self.force_run:
-            print('already finished!')
-            return self.dataset_loader.show_results(self.explainer_name, self.dataset_name, self.model_name)
+            print("already finished!")
+            return self.dataset_loader.show_results(
+                self.explainer_name, self.dataset_name, self.model_name
+            )
 
-        save_score_path = os.path.join(self.dataset_loader.data_root_path, 'results/scores/',
-                                       self.explainer_name, self.dataset_name, self.model_name,
-                                       self.explainer_manager.explainer.serialize_configuration())
+        save_score_path = os.path.join(
+            self.dataset_loader.data_root_path,
+            "results/scores/",
+            self.explainer_name,
+            self.dataset_name,
+            self.model_name,
+            experiment_id(self.explainer_manager.explainer, self.seeds),
+        )
 
         if not os.path.exists(save_score_path):
             os.makedirs(save_score_path)
@@ -95,6 +136,7 @@ class MainExplainer:
         for turn_, s in enumerate(self.seeds):
             print(f"Run {turn_} with seed {s}")
             # Set all seeds needed for reproducibility
+            random.seed(int(s))
             torch.manual_seed(s)
             torch.cuda.manual_seed(s)
             np.random.seed(s)
@@ -120,22 +162,45 @@ class MainExplainer:
                     y_true, y_pred = self.prepare_evaluate([(idx, graph_, expl_)])
                     try:
                         i_auc = self.evaluate_auc(y_true, y_pred)
-                    except:
-                        i_auc = 1.1
+                    except ValueError:
+                        i_auc = None  # ROC AUC is undefined for one class.
+                    auc_label = "nan" if i_auc is None else f"{i_auc:.6f}"
                     i_rdd = self.evaluate_rdd(y_true, y_pred)
-                    folder_path = os.path.join(self.dataset_loader.data_root_path, 'results/visualization/',
-                                               self.explainer_name, self.dataset_name, self.model_name,
-                                               self.explainer_manager.explainer.serialize_configuration(),
-                                               str(s) + '_' + str(auc_score) + '_' + str(rdd_score),
-                                               str(idx) + '_' + str(i_auc) + '_' + str(i_rdd))
-                    file_name = str(idx) + '.json'
-                    self.dataset_loader.save_expl(idx, expl_.detach().numpy(), i_auc, save_path=folder_path,
-                                                  file_name=file_name)
+                    folder_path = os.path.join(
+                        self.dataset_loader.data_root_path,
+                        "results/visualization/",
+                        self.explainer_name,
+                        self.dataset_name,
+                        self.model_name,
+                        experiment_id(self.explainer_manager.explainer, self.seeds),
+                        f"{s}_{auc_score:.6f}_{rdd_score:.6f}",
+                        f"{idx}_{auc_label}_{i_rdd:.6f}",
+                    )
+                    file_name = str(idx) + ".json"
+                    self.dataset_loader.save_expl(
+                        idx,
+                        expl_.detach().numpy(),
+                        i_auc,
+                        save_path=folder_path,
+                        file_name=file_name,
+                    )
 
             auc_scores.append(auc_score)
             rdd_scores.append(rdd_score)
 
-        with open(os.path.join(save_score_path, 'scores.json'), 'w') as f:
+        with open(os.path.join(save_score_path, "config.json"), "w") as file:
+            json.dump(
+                {
+                    "dataset": self.dataset_name,
+                    "model": self.model_name,
+                    "explainer": self.explainer_name,
+                    "seeds": self.seeds,
+                    "parameters": self.explainer_manager.explainer.serialize_configuration(),
+                },
+                file,
+                indent=2,
+            )
+        with open(os.path.join(save_score_path, "scores.json"), "w") as f:
             f.write(json.dumps(scores))
 
         auc = np.mean(auc_scores)
@@ -154,7 +219,9 @@ class MainExplainer:
 
             for edge_idx in range(0, expl.shape[0]):  # Consider every edge in the ground truth
                 edge_ = graph.T[edge_idx]
-                if edge_[0] == edge_[1]:  # We dont consider self loops for our evaluation (Needed for Ba2Motif)
+                if (
+                    edge_[0] == edge_[1]
+                ):  # We dont consider self loops for our evaluation (Needed for Ba2Motif)
                     continue
                 # Retrieve predictions and ground truth
                 y_pred.append(expl[edge_idx])
@@ -186,9 +253,9 @@ class MainExplainer:
         :param indices: Which indices to evaluate. We ignore all others.
         :returns: area under curve score.
         """
-        if self.explainer_manager.explainer.task == 'graph':
+        if self.explainer_manager.explainer.task == "graph":
             return self.evaluation_auc_graph(explanations)
-        elif self.explainer_manager.explainer.task == 'node':
+        elif self.explainer_manager.explainer.task == "node":
             return self.evaluation_auc_node(explanations)
 
     def evaluation_auc_graph(self, explanations):
@@ -210,7 +277,9 @@ class MainExplainer:
 
             for edge_idx in range(0, expl.shape[0]):  # Consider every edge in the ground truth
                 edge_ = graph.T[edge_idx]
-                if edge_[0] == edge_[1]:  # We dont consider self loops for our evaluation (Needed for Ba2Motif)
+                if (
+                    edge_[0] == edge_[1]
+                ):  # We dont consider self loops for our evaluation (Needed for Ba2Motif)
                     continue
 
                 # Retrieve predictions and ground truth
@@ -222,37 +291,16 @@ class MainExplainer:
         return score
 
     def evaluation_auc_node(self, explanations):
-        """Evaluate the auc score given explaination and ground truth labels.
-
-        :param explanations: predicted labels.
-        :param ground_truth: ground truth labels.
-        :param indices: Which indices to evaluate. We ignore all others.
-        :returns: area under curve score.
-        """
-        ground_truth = []
-        predictions = []
-        for expl in explanations:  # Loop over the explanations for each node
-
-            ground_truth_node = []
-            prediction_node = []
-
-            for i in range(0, expl[0].size(1)):  # Loop over all edges in the explanation sub-graph
-                prediction_node.append(expl[1][i].item())
-
-                # Graphs are defined bidirectional, so we need to retrieve both edges
-                pair = expl[0].T[i].numpy()
-                idx_edge = np.where((explanation_labels[0].T == pair).all(axis=1))[0]
-                idx_edge_rev = np.where((explanation_labels[0].T == [pair[1], pair[0]]).all(axis=1))[0]
-
-                # If any of the edges is in the ground truth set, the edge should be in the explanation
-                gt = explanation_labels[1][idx_edge] + explanation_labels[1][idx_edge_rev]
-                if gt == 0:
-                    ground_truth_node.append(0)
-                else:
-                    ground_truth_node.append(1)
-
-            ground_truth.extend(ground_truth_node)
-            predictions.extend(prediction_node)
-
-        score = roc_auc_score(ground_truth, predictions)
+        """Score undirected edges, including graphs with only one stored orientation."""
+        edges = np.asarray(self.dataset_loader.graphs).T
+        labels = np.asarray(self.dataset_loader.edge_ground_truth).reshape(-1)
+        positives = {
+            tuple(sorted(edge)) for edge, label in zip(edges, labels, strict=True) if label
+        }
+        truth, predictions = [], []
+        for explanation in explanations:
+            graph, weights = explanation[-2:]
+            truth.extend(int(tuple(sorted(pair)) in positives) for pair in graph.T.tolist())
+            predictions.extend(weights.detach().cpu().reshape(-1).tolist())
+        score = roc_auc_score(truth, predictions)
         return score

@@ -4,7 +4,6 @@ from torch import nn
 from torch.optim import Adam
 from torch_geometric.data import Data
 from torch_geometric.utils.convert import from_scipy_sparse_matrix, to_scipy_sparse_matrix
-from torch_sparse import SparseTensor
 from tqdm import tqdm
 import random
 import numpy as np

@@ -1,8 +1,21 @@
-/data
 .idea
 .DS_Store
 /wandb
 .ipynb_checkpoints/
-.pyc
-__pycache__
-/__pycache__
+
+# Local experiment state
+__pycache__/
+*.py[cod]
+.venv/
+.idea/
+.vscode/
+.pytest_cache/
+.ruff_cache/
+.env
+wandb/
+results/
+checkpoints/
+*.egg-info/
+build/
+dist/
+/data/

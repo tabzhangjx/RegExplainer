@@ -1,3 +1,4 @@
+from utils.paths import data_dir
 import json
 import pickle as pkl
 import numpy as np
@@ -9,10 +10,21 @@ from utils.dataset_util.data_utils import preprocess_features, preprocess_adj, a
 from utils.plot_graph import plot_graph, plot_expl
 
 
+def stack_graphs(values):
+    """Preserve varying graph sizes without coercing the individual labels to objects."""
+    try:
+        return np.stack(values)
+    except ValueError:
+        out = np.empty(len(values), dtype=object)
+        out[:] = values
+        return out
+
+
 class DatasetLoader:
     def __init__(self, dataset_name, input_type, task_type):
-        self.dataset_path = '/Users/jiaxingzhang/Desktop/Lab/XAI_GNN/XAIG_REG/data/dataset/'
-        self.data_root_path = '/Users/jiaxingzhang/Desktop/Lab/XAI_GNN/XAIG_REG/data/'
+        self.data_root_path = str(data_dir())
+        self.dataset_path = str(data_dir() / "dataset")
+        self.task = "node" if dataset_name.startswith("syn") else "graph"
         self.dataset_name = dataset_name
         self.input_type = input_type
         self.type = task_type  # reg or cls
@@ -185,7 +197,7 @@ class DatasetLoader:
             # assert 0
             np_edge_labels.append(np.array(labels))
 
-        return np.array(np_edge_labels), np.array(np_node_labels)
+        return stack_graphs(np_edge_labels), stack_graphs(np_node_labels)
 
     def load_triangles_dataset_ground_truth(self, adjs, ground_truths):
         """Load the ground truth from the bareg dataset.
@@ -228,7 +240,7 @@ class DatasetLoader:
             # assert 0
             np_edge_labels.append(np.array(labels))
 
-        return np.array(np_edge_labels), np.array(np_node_labels)
+        return stack_graphs(np_edge_labels), stack_graphs(np_node_labels)
 
     def load_ba2_ground_truth(self, path):
         """Load a the ground truth from the ba2motif dataset.
@@ -257,12 +269,12 @@ class DatasetLoader:
                     labels.append(0)
             np_edge_labels.append(np.array(labels))
             np_node_labels.append(np.array([20, 21, 22, 23, 24]))
-        return adjs, features, graph_labels, np.array(np_edge_labels), np.array(np_node_labels)
+        return adjs, features, graph_labels, stack_graphs(np_edge_labels), stack_graphs(np_node_labels)
 
     def load_crippen(self):
         path = os.path.join(self.dataset_path)
-        train_path = self.dataset_path + "crippen_train" + '.pkl'
-        test_path = self.dataset_path + "crippen_test" + '.pkl'
+        train_path = os.path.join(self.dataset_path, "crippen_train.pkl")
+        test_path = os.path.join(self.dataset_path, "crippen_test.pkl")
         with open(train_path, 'rb') as f:
             train_data = pkl.load(f)
         with open(test_path, 'rb') as f:
@@ -346,7 +358,7 @@ class DatasetLoader:
         :retuns: list; contains the dataset
         """
         def create_with_mask(mask):
-            indices = np.argwhere(mask).squeeze()
+            indices = np.flatnonzero(mask)
             data_list = []
             for i in indices:
                 x = torch.tensor(self.features[i])
@@ -393,10 +405,7 @@ class DatasetLoader:
             os.makedirs(save_path)
         idx = idx.tolist()
         expl = expl.tolist()
-        try:
-            auc = auc.tolist()
-        except:
-            auc = float(auc)
+        auc = float(auc) if auc is not None else None
         feature = self.features[idx].tolist()
         label = self.labels[idx].tolist()
         edge_ground_truth = self.edge_ground_truth[idx].tolist()
@@ -424,7 +433,7 @@ class DatasetLoader:
         if if_save:
             if_show = False
 
-        folder_path = os.path.join('data/results/visualization', explainer_name, dataset_name, model_name)
+        folder_path = os.path.join(str(data_dir() / "results/visualization"), explainer_name, dataset_name, model_name)
 
         for config in os.listdir(folder_path):
             config_path = os.path.join(folder_path, config)
@@ -458,7 +467,7 @@ class DatasetLoader:
         return data[1], data[2], data[3], data[4]
 
     def load_results(self, explainer_name, dataset_name, model_name):
-        folder_path = os.path.join('/Users/jiaxingzhang/Desktop/Lab/XAI_GNN/XAIG_REG/data/results/visualization',
+        folder_path = os.path.join(str(data_dir() / "results/visualization"),
                                    explainer_name, dataset_name, model_name)
         confs = os.listdir(folder_path)
         best_auc = -1

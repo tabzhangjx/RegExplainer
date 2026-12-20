@@ -1,3 +1,4 @@
+from utils.paths import data_dir
 import json
 import math
 import os
@@ -5,7 +6,8 @@ import torch
 import numpy as np
 from tqdm import tqdm
 from sklearn.metrics import roc_auc_score
-from torch_geometric.data import Data, DataLoader
+from torch_geometric.data import Data
+from torch_geometric.loader import DataLoader
 from utils.dataset_util.dataset_loaders import DatasetLoader
 from utils.dataset_util.data_utils import to_torch_graph
 from gnns.model_selector import ModelSelector
@@ -43,7 +45,7 @@ class MainEvaluator(MainExplainer):
         self.explainer_manager.explainer.graphs = to_torch_graph(self.graphs, self.explainer_manager.task)
 
         # Get ground_truth for every node
-        indices = np.argwhere(self.dataset_loader.val_mask).squeeze()
+        indices = np.flatnonzero(self.dataset_loader.val_mask)
 
         # Perform the evaluation 10 times
         auc_scores = []
@@ -69,7 +71,7 @@ class MainEvaluator(MainExplainer):
                 graph = graph_.detach().numpy()
                 expl = expl_.detach().numpy()
                 i_auc = self.evaluation_auc_single_graph(idx, graph, expl)
-                folder_path = os.path.join('./data/results/visualization/',
+                folder_path = os.path.join(str(data_dir() / "results/visualization/"),
                                            self.explainer_name, self.dataset_name, self.model_name,
                                            str(s) + '_' + str(auc_score), str(idx) + '_' + str(i_auc))
                 file_name = str(idx) + '.json'
@@ -88,7 +90,7 @@ class MainEvaluator(MainExplainer):
         self.explainer_manager.explainer.graphs = to_torch_graph(self.graphs, self.explainer_manager.task)
         sub_graphs = [torch.tensor(i) for i in self.sub_graphs]  # torch.tensor(self.sub_graphs)
         # Get ground_truth for every node
-        indices = np.argwhere(self.dataset_loader.val_mask).squeeze()
+        indices = np.flatnonzero(self.dataset_loader.val_mask)
 
         # Perform the evaluation 10 times
         auc_scores = []
@@ -120,7 +122,7 @@ class MainEvaluator(MainExplainer):
             results[int(s)] = embeddings
 
         file_name = self.explainer_name + '_' + self.dataset_name + '_' + self.model_name + '.json'
-        file_path = os.path.join('./data/results/embeddings_evaluation/', file_name)
+        file_path = os.path.join(str(data_dir() / "results/embeddings_evaluation/"), file_name)
         with open(file_path, 'w') as f:
             json.dump(results, f)
         return 0, 0
@@ -194,39 +196,16 @@ class MainEvaluator(MainExplainer):
         return score
 
     def evaluation_auc_node(self, explanations):
-        """Evaluate the auc score given explaination and ground truth labels.
-
-        :param explanations: predicted labels.
-        :param ground_truth: ground truth labels.
-        :param indices: Which indices to evaluate. We ignore all others.
-        :returns: area under curve score.
-        """
-        ground_truth = []
-        predictions = []
-        for expl in explanations:  # Loop over the explanations for each node
-
-            ground_truth_node = []
-            prediction_node = []
-
-            for i in range(0, expl[0].size(1)):  # Loop over all edges in the explanation sub-graph
-                prediction_node.append(expl[1][i].item())
-
-                # Graphs are defined bidirectional, so we need to retrieve both edges
-                pair = expl[0].T[i].numpy()
-                idx_edge = np.where((explanation_labels[0].T == pair).all(axis=1))[0]
-                idx_edge_rev = np.where((explanation_labels[0].T == [pair[1], pair[0]]).all(axis=1))[0]
-
-                # If any of the edges is in the ground truth set, the edge should be in the explanation
-                gt = explanation_labels[1][idx_edge] + explanation_labels[1][idx_edge_rev]
-                if gt == 0:
-                    ground_truth_node.append(0)
-                else:
-                    ground_truth_node.append(1)
-
-            ground_truth.extend(ground_truth_node)
-            predictions.extend(prediction_node)
-
-        score = roc_auc_score(ground_truth, predictions)
+        """Score undirected edges, including graphs with only one stored orientation."""
+        edges = np.asarray(self.dataset_loader.graphs).T
+        labels = np.asarray(self.dataset_loader.edge_ground_truth).reshape(-1)
+        positives = {tuple(sorted(edge)) for edge, label in zip(edges, labels, strict=True) if label}
+        truth, predictions = [], []
+        for explanation in explanations:
+            graph, weights = explanation[-2:]
+            truth.extend(int(tuple(sorted(pair)) in positives) for pair in graph.T.tolist())
+            predictions.extend(weights.detach().cpu().reshape(-1).tolist())
+        score = roc_auc_score(truth, predictions)
         return score
 
 

@@ -2,9 +2,7 @@ import torch
 import numpy as np
 from utils.training import GNNTrainer
 
-torch.manual_seed(42)
-torch.cuda.manual_seed(42)
-np.random.seed(42)
+
 
 
 def statistic_datasets():
@@ -21,5 +19,5 @@ def statistic_datasets():
         print(dataset, num_nodes.mean(), num_nodes.max())
 
 
-statistic_datasets()
-
+if __name__ == "__main__":
+    statistic_datasets()
