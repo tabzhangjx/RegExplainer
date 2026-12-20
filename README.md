@@ -10,11 +10,25 @@ Jiaxing Zhang · Zhuomin Chen · Hao Mei · Longchao Da · Dongsheng Luo · Hua 
 <a href="#installation"><img alt="Python 3.12" src="https://img.shields.io/badge/Python-3.12-3776AB"></a>
 <a href="#installation"><img alt="PyTorch 2.5.1" src="https://img.shields.io/badge/PyTorch-2.5.1-EE4C2C"></a>
 
-<a href="https://proceedings.neurips.cc/paper_files/paper/2024/hash/909f526db5127f8bd8158af32d9e313a-Abstract-Conference.html">Paper</a> · <a href="https://tabzhangjx.github.io/projects/regexplainer/">Project page</a> · <a href="https://drive.google.com/file/d/1c6fdyN__6qK3opYYDiAcTBr1TQt1AMSB/view?usp=sharing">Dataset</a> · <a href="#quick-start">Quick start</a> · <a href="#experiments">Experiments</a> · <a href="#citation">Citation</a>
+<a href="https://proceedings.neurips.cc/paper_files/paper/2024/hash/909f526db5127f8bd8158af32d9e313a-Abstract-Conference.html">Paper</a> · <a href="https://tabzhangjx.github.io/RegExplainer/">Project page</a> · <a href="https://drive.google.com/file/d/1c6fdyN__6qK3opYYDiAcTBr1TQt1AMSB/view?usp=sharing">Dataset</a> · <a href="#quick-start">Quick start</a> · <a href="#experiments">Experiments</a> · <a href="#citation">Citation</a>
 
 </div>
 
 Which edges explain a continuous prediction? RegExplainer compares graph representations and learns edge masks through a contrastive objective. The training code separates graph-pair construction from mask prediction so each can be studied independently.
+
+## Interactive project page
+
+[Explore the method](https://tabzhangjx.github.io/RegExplainer/#idea) · [Compare published results](https://tabzhangjx.github.io/RegExplainer/#results) · [Build a command](https://tabzhangjx.github.io/RegExplainer/#code) · [Download the comparison CSV](https://tabzhangjx.github.io/RegExplainer/results.csv)
+
+The [CPU check](https://tabzhangjx.github.io/RegExplainer/cpu-check.csv) pairs seeds 7, 17 and 27 for one explainer epoch. It tests the code path independently of the published benchmark. After installing the dependencies, run the [check script](examples/project_check.py) from the repository root.
+
+```bash
+python examples/project_check.py
+```
+
+The command generates 30 small graphs in a temporary directory. It requires no external data.
+
+The static site lives on the [gh-pages branch](https://github.com/tabzhangjx/RegExplainer/tree/gh-pages).
 
 ## Installation
 
